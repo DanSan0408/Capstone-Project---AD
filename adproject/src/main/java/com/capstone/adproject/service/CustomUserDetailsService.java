@@ -1,8 +1,10 @@
 package com.capstone.adproject.service;
 
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -43,92 +45,51 @@ public class CustomUserDetailsService implements UserDetailsService {
      */
     @Override
     public UserDetails loadUserByUsername(String emailOrUsername) throws UsernameNotFoundException {
-        
-        // ==================== STUDENT ====================
-        // Try EMAIL first (new users)
-        Optional<Student> student = studentRepository.findByEmail(emailOrUsername);
-        if (student.isPresent()) {
-            return new User(
-                student.get().getEmail(),
-                student.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_STUDENT"))
-            );
-        }
-        
-        // Fallback to USERNAME (existing users)
-        student = studentRepository.findByUsername(emailOrUsername);
-        if (student.isPresent()) {
-            return new User(
-                student.get().getEmail() != null ? student.get().getEmail() : student.get().getUsername(),
-                student.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_STUDENT"))
-            );
-        }
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        String password = null;
+        String identifier = emailOrUsername;
 
-        // ==================== LECTURER ====================
-        // Try EMAIL first
-        Optional<Lecturer> lecturer = lecturerRepository.findByEmail(emailOrUsername);
-        if (lecturer.isPresent()) {
-            return new User(
-                lecturer.get().getEmail(),
-                lecturer.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_LECTURER"))
-            );
-        }
-        
-        // Fallback to USERNAME
-        lecturer = lecturerRepository.findByUsername(emailOrUsername);
-        if (lecturer.isPresent()) {
-            return new User(
-                lecturer.get().getEmail() != null ? lecturer.get().getEmail() : lecturer.get().getUsername(),
-                lecturer.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_LECTURER"))
-            );
-        }
-
-        // ==================== INDUSTRIAL SUPERVISOR ====================
-        // Try EMAIL first
-        Optional<IndustrialSupervisor> supervisor = industrialSupervisorRepository.findByEmail(emailOrUsername);
-        if (supervisor.isPresent()) {
-            return new User(
-                supervisor.get().getEmail(),
-                supervisor.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_SUPERVISOR"))
-            );
-        }
-        
-        // Fallback to USERNAME
-        supervisor = industrialSupervisorRepository.findByUsername(emailOrUsername);
-        if (supervisor.isPresent()) {
-            return new User(
-                supervisor.get().getEmail() != null ? supervisor.get().getEmail() : supervisor.get().getUsername(),
-                supervisor.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_SUPERVISOR"))
-            );
-        }
-
-        // ==================== ADMIN ====================
-        // ✅ FIXED: Try EMAIL first (just like other user types)
-        Optional<Admin> admin = adminRepository.findByEmail(emailOrUsername);
+        // 1. Check Admin
+        Optional<Admin> admin = adminRepository.findByEmail(emailOrUsername).or(() -> adminRepository.findByUsername(emailOrUsername));
         if (admin.isPresent()) {
-            return new User(
-                admin.get().getEmail(),  // Use email as identifier
-                admin.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ADMIN"))
-            );
-        }
-        
-        // Fallback to USERNAME (existing admins who login with username)
-        admin = adminRepository.findByUsername(emailOrUsername);
-        if (admin.isPresent()) {
-            return new User(
-                admin.get().getEmail() != null ? admin.get().getEmail() : admin.get().getUsername(),
-                admin.get().getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_ADMIN"))
-            );
+            authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+            if (password == null || password.isEmpty()) password = admin.get().getPassword();
+            identifier = admin.get().getEmail() != null ? admin.get().getEmail() : admin.get().getUsername();
         }
 
-        // If no user found with email or username
-        throw new UsernameNotFoundException("User not found with email/username: " + emailOrUsername);
+        // 2. Check Lecturer
+        Optional<Lecturer> lecturer = lecturerRepository.findByEmail(emailOrUsername).or(() -> lecturerRepository.findByUsername(emailOrUsername));
+        if (lecturer.isPresent()) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_LECTURER"));
+            if (password == null || password.isEmpty()) password = lecturer.get().getPassword();
+            identifier = lecturer.get().getEmail() != null ? lecturer.get().getEmail() : lecturer.get().getUsername();
+        }
+
+        // 3. Check Supervisor
+        Optional<IndustrialSupervisor> supervisor = industrialSupervisorRepository.findByEmail(emailOrUsername).or(() -> industrialSupervisorRepository.findByUsername(emailOrUsername));
+        if (supervisor.isPresent()) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_SUPERVISOR"));
+            if (password == null || password.isEmpty()) password = supervisor.get().getPassword();
+            identifier = supervisor.get().getEmail() != null ? supervisor.get().getEmail() : supervisor.get().getUsername();
+        }
+
+        // 4. Check Student
+        Optional<Student> student = studentRepository.findByEmail(emailOrUsername).or(() -> studentRepository.findByUsername(emailOrUsername));
+        if (student.isPresent()) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_STUDENT"));
+            if (password == null || password.isEmpty()) password = student.get().getPassword();
+            identifier = student.get().getEmail() != null ? student.get().getEmail() : student.get().getUsername();
+        }
+
+        if (authorities.isEmpty()) {
+            throw new UsernameNotFoundException("User not found with email/username: " + emailOrUsername);
+        }
+        
+        // Prevent BCrypt crash if password is still null/empty across all matched tables
+        if (password == null || password.isEmpty()) {
+            password = "{noop}MISSING_PASSWORD";
+        }
+
+        return new User(identifier, password, authorities);
     }
 }

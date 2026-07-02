@@ -2,6 +2,7 @@ package com.capstone.adproject.service;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,9 +21,6 @@ import com.capstone.adproject.repositories.LecturerGroupAssignmentRepository;
 import com.capstone.adproject.repositories.LecturerRepository;
 import com.capstone.adproject.repositories.StudentRepository;
 import com.capstone.adproject.util.PasswordGenerator;
-import com.capstone.adproject.util.PasswordGenerator;
-import jakarta.servlet.http.HttpServletRequest;
-import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 
