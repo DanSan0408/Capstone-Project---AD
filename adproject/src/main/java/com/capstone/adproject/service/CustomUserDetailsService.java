@@ -1,9 +1,12 @@
 package com.capstone.adproject.service;
 
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -21,62 +24,72 @@ import com.capstone.adproject.repositories.StudentRepository;
 @Service
 public class CustomUserDetailsService implements UserDetailsService {
 
-    private final AdminRepository adminRepository;
     private final StudentRepository studentRepository;
     private final LecturerRepository lecturerRepository;
     private final IndustrialSupervisorRepository industrialSupervisorRepository;
+    private final AdminRepository adminRepository;
 
-    //Constructor
     public CustomUserDetailsService(
-            AdminRepository adminRepository,
             StudentRepository studentRepository,
             LecturerRepository lecturerRepository,
-            IndustrialSupervisorRepository industrialSupervisorRepository) {
-        this.adminRepository = adminRepository;
+            IndustrialSupervisorRepository industrialSupervisorRepository,
+            AdminRepository adminRepository) {
         this.studentRepository = studentRepository;
         this.lecturerRepository = lecturerRepository;
         this.industrialSupervisorRepository = industrialSupervisorRepository;
+        this.adminRepository = adminRepository;
     }
 
+    /**
+     * ✅ FIXED: Load user by EMAIL (primary) or USERNAME (fallback) for ALL user types including Admin
+     */
     @Override
-    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        // Attempt to find the user in each repository
-        Optional<Admin> admin = adminRepository.findByUsername(username);
+    public UserDetails loadUserByUsername(String emailOrUsername) throws UsernameNotFoundException {
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        String password = null;
+        String identifier = emailOrUsername;
+
+        // 1. Check Admin
+        Optional<Admin> admin = adminRepository.findByEmail(emailOrUsername).or(() -> adminRepository.findByUsername(emailOrUsername));
         if (admin.isPresent()) {
-            return new org.springframework.security.core.userdetails.User(
-                    admin.get().getUsername(),
-                    admin.get().getPassword(),
-                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_ADMIN"))
-            );
+            authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+            if (password == null || password.isEmpty()) password = admin.get().getPassword();
+            identifier = admin.get().getEmail() != null ? admin.get().getEmail() : admin.get().getUsername();
         }
 
-        Optional<Student> student = studentRepository.findByUsername(username);
-        if (student.isPresent()) {
-            return new org.springframework.security.core.userdetails.User(
-                    student.get().getUsername(),
-                    student.get().getPassword(),
-                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_STUDENT"))
-            );
-        }
-
-        Optional<Lecturer> lecturer = lecturerRepository.findByUsername(username);
+        // 2. Check Lecturer
+        Optional<Lecturer> lecturer = lecturerRepository.findByEmail(emailOrUsername).or(() -> lecturerRepository.findByUsername(emailOrUsername));
         if (lecturer.isPresent()) {
-            return new org.springframework.security.core.userdetails.User(
-                    lecturer.get().getUsername(),
-                    lecturer.get().getPassword(),
-                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_LECTURER"))
-            );
+            authorities.add(new SimpleGrantedAuthority("ROLE_LECTURER"));
+            if (password == null || password.isEmpty()) password = lecturer.get().getPassword();
+            identifier = lecturer.get().getEmail() != null ? lecturer.get().getEmail() : lecturer.get().getUsername();
         }
 
-        Optional<IndustrialSupervisor> supervisor = industrialSupervisorRepository.findByUsername(username);
+        // 3. Check Supervisor
+        Optional<IndustrialSupervisor> supervisor = industrialSupervisorRepository.findByEmail(emailOrUsername).or(() -> industrialSupervisorRepository.findByUsername(emailOrUsername));
         if (supervisor.isPresent()) {
-            return new org.springframework.security.core.userdetails.User(
-                    supervisor.get().getUsername(),
-                    supervisor.get().getPassword(),
-                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_SUPERVISOR"))
-            );
+            authorities.add(new SimpleGrantedAuthority("ROLE_SUPERVISOR"));
+            if (password == null || password.isEmpty()) password = supervisor.get().getPassword();
+            identifier = supervisor.get().getEmail() != null ? supervisor.get().getEmail() : supervisor.get().getUsername();
         }
 
-        throw new UsernameNotFoundException("User not found with username: " + username);
+        // 4. Check Student
+        Optional<Student> student = studentRepository.findByEmail(emailOrUsername).or(() -> studentRepository.findByUsername(emailOrUsername));
+        if (student.isPresent()) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_STUDENT"));
+            if (password == null || password.isEmpty()) password = student.get().getPassword();
+            identifier = student.get().getEmail() != null ? student.get().getEmail() : student.get().getUsername();
+        }
+
+        if (authorities.isEmpty()) {
+            throw new UsernameNotFoundException("User not found with email/username: " + emailOrUsername);
+        }
+        
+        // Prevent BCrypt crash if password is still null/empty across all matched tables
+        if (password == null || password.isEmpty()) {
+            password = "{noop}MISSING_PASSWORD";
+        }
+
+        return new User(identifier, password, authorities);
     }
 }
